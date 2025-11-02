@@ -1,0 +1,61 @@
+name: 🤖 Revue de Code par Gemini
+
+on:
+  push:
+    branches:
+      - main  # Déclenche le workflow sur un push à la branche principale
+      - master # Si vous utilisez 'master'
+
+jobs:
+  code_review:
+    runs-on: ubuntu-latest
+    
+    # Variables pour le script Python
+    env:
+      # L'adresse e-mail de la personne qui a fait le push/commit
+      COMMITER_EMAIL: ${{ github.event.pusher.email }}
+
+    steps:
+      - name: ⬇️ Checkout du code
+        uses: actions/checkout@v4
+        # Important: fetch-depth: 0 récupère l'historique complet pour un 'git diff' précis
+        with:
+          fetch-depth: 0
+
+      - name: 🔍 Récupérer le Diff de code
+        id: get_diff
+        run: |
+          # Compare le HEAD actuel avec l'avant-dernier commit (HEAD^). 
+          # Cela capture toutes les modifications du push.
+          git diff HEAD^ HEAD > code_diff.txt
+          
+          # Vérifie si le fichier est vide (pas de changements)
+          if [ ! -s code_diff.txt ]; then
+            echo "Pas de changements de code significatifs. Annulation du Job."
+            echo "skip_review=true" >> $GITHUB_OUTPUT
+          fi
+        # Sauvegarde le diff dans un fichier pour le script Python
+        
+      - name: 🛑 Annuler si pas de diff
+        if: steps.get_diff.outputs.skip_review == 'true'
+        run: |
+          echo "Le workflow est terminé car aucun changement n'a été détecté dans le push."
+          exit 0
+          
+      - name: 🐍 Configuration de Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11' 
+
+      - name: 📦 Installer les dépendances Python
+        run: pip install google-genai
+
+      - name: 🧠 Exécuter la revue de code Gemini et envoyer l'e-mail
+        run: python review_code.py
+        env:
+          # Clé API pour Gemini (Secret)
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Informations d'envoi d'e-mail (Secrets)
+          MAIL_SENDER_ADDRESS: ${{ secrets.MAIL_SENDER_ADDRESS }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          # L'e-mail de destination est déjà défini dans 'env'
